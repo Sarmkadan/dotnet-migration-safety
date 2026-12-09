@@ -80,14 +80,14 @@ namespace MigrationSafety.Analyzers
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: Title + " (leading comment)",
-                    createChangedDocument: ct => MarkReviewedAsync(context.Document, statement, diagnostic.Id, ct, insertAsLeading: true),
+                    createChangedDocument: async ct => await MarkReviewedAsync(context.Document, statement, diagnostic.Id, ct, insertAsLeading: true).ConfigureAwait(false),
                     equivalenceKey: Title + ".Leading"),
                 diagnostic);
 
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: Title + " (trailing comment)",
-                    createChangedDocument: ct => MarkReviewedAsync(context.Document, statement, diagnostic.Id, ct, insertAsLeading: false),
+                    createChangedDocument: async ct => await MarkReviewedAsync(context.Document, statement, diagnostic.Id, ct, insertAsLeading: false).ConfigureAwait(false),
                     equivalenceKey: Title + ".Trailing"),
                 diagnostic);
         }
@@ -99,44 +99,48 @@ namespace MigrationSafety.Analyzers
             CancellationToken cancellationToken,
             bool insertAsLeading = true)
         {
+            if (insertAsLeading)
+            {
+                return await InsertLeadingCommentAsync(document, statement, diagnosticId, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                return await InsertTrailingCommentAsync(document, statement, diagnosticId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<Document> InsertLeadingCommentAsync(
+            Document document,
+            StatementSyntax statement,
+            string diagnosticId,
+            CancellationToken cancellationToken)
+        {
             var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
             if (root == null)
             {
                 return document;
             }
 
-            if (insertAsLeading)
-            {
-                return await InsertLeadingCommentAsync(document, root, statement, diagnosticId, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                return await InsertTrailingCommentAsync(document, root, statement, diagnosticId, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        private static Task<Document> InsertLeadingCommentAsync(
-            Document document,
-            SyntaxNode root,
-            StatementSyntax statement,
-            string diagnosticId,
-            CancellationToken cancellationToken)
-        {
             var newStatement = WithLeadingMarker(statement, diagnosticId);
             var newRoot = root.ReplaceNode(statement, newStatement);
-            return Task.FromResult(document.WithSyntaxRoot(newRoot));
+            return document.WithSyntaxRoot(newRoot);
         }
 
-        private static Task<Document> InsertTrailingCommentAsync(
+        private static async Task<Document> InsertTrailingCommentAsync(
             Document document,
-            SyntaxNode root,
             StatementSyntax statement,
             string diagnosticId,
             CancellationToken cancellationToken)
         {
+            var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            if (root == null)
+            {
+                return document;
+            }
+
             var newStatement = WithTrailingMarker(statement, diagnosticId);
             var newRoot = root.ReplaceNode(statement, newStatement);
-            return Task.FromResult(document.WithSyntaxRoot(newRoot));
+            return document.WithSyntaxRoot(newRoot);
         }
 
         /// <summary>
