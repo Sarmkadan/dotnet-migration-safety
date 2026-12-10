@@ -17,15 +17,32 @@ namespace MigrationSafety.Analyzers
         internal const string MigrationBuilderTypeName = "MigrationBuilder";
 
         /// <summary>
-        /// Well-known annotation names used by database providers to indicate online/concurrent operations.
+        /// Boolean annotations that only count as online when their value is the literal <c>true</c>.
         /// </summary>
-        private static readonly HashSet<string> OnlineIndexAnnotations = new HashSet<string>(StringComparer.Ordinal)
+        private static readonly HashSet<string> OnlineBooleanIndexAnnotations = new HashSet<string>(StringComparer.Ordinal)
         {
             WellKnownAnnotations.NpgsqlCreateIndexConcurrently,
             WellKnownAnnotations.SqlServerCreateIndexOnline,
-            WellKnownAnnotations.SqlServerCreateIndexAlgorithm,
-            WellKnownAnnotations.NpgsqlCreateIndexAlgorithm,
             WellKnownAnnotations.MySqlCreateIndexOnline
+        };
+
+        /// <summary>
+        /// Algorithm annotations that only count as online when their value is a string literal in
+        /// <see cref="OnlineAlgorithmValues"/>.
+        /// </summary>
+        private static readonly HashSet<string> OnlineAlgorithmIndexAnnotations = new HashSet<string>(StringComparer.Ordinal)
+        {
+            WellKnownAnnotations.SqlServerCreateIndexAlgorithm,
+            WellKnownAnnotations.NpgsqlCreateIndexAlgorithm
+        };
+
+        /// <summary>
+        /// Algorithm values treated as online/concurrent, compared case-insensitively.
+        /// </summary>
+        private static readonly HashSet<string> OnlineAlgorithmValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ONLINE",
+            "CONCURRENTLY"
         };
 
         /// <summary>
@@ -48,9 +65,9 @@ namespace MigrationSafety.Analyzers
                 throw new ArgumentNullException(nameof(semanticModel));
             }
 
-            // Walk the invocation chain to find any .Annotation() calls
+            // Walk the invocation chain to find any .Annotation() calls, stopping at the enclosing statement
             var current = invocation.Parent;
-            while (current != null)
+            while (current != null && !(current is StatementSyntax))
             {
                 if (current is InvocationExpressionSyntax parentInvocation
                     && parentInvocation.Expression is MemberAccessExpressionSyntax parentMemberAccess
@@ -88,8 +105,62 @@ namespace MigrationSafety.Analyzers
                 return false;
             }
 
-            // Check if it's one of our known online index annotations
-            return OnlineIndexAnnotations.Contains(nameArg);
+            if (!OnlineBooleanIndexAnnotations.Contains(nameArg)
+                && !OnlineAlgorithmIndexAnnotations.Contains(nameArg))
+            {
+                return false;
+            }
+
+            // The value must be a literal we can read; a variable or other expression is not proven online.
+            var valueExpression = GetArgumentExpression(annotationInvocation, "value", semanticModel);
+            if (valueExpression == null)
+            {
+                return false;
+            }
+
+            if (OnlineBooleanIndexAnnotations.Contains(nameArg))
+            {
+                return valueExpression.IsKind(SyntaxKind.TrueLiteralExpression);
+            }
+
+            return valueExpression is LiteralExpressionSyntax algorithmLiteral
+                && algorithmLiteral.IsKind(SyntaxKind.StringLiteralExpression)
+                && OnlineAlgorithmValues.Contains(algorithmLiteral.Token.ValueText);
+        }
+
+        /// <summary>
+        /// Resolves the expression passed for the parameter called <paramref name="parameterName"/>,
+        /// whether it was supplied positionally or by name. Returns null when no such argument exists.
+        /// </summary>
+        private static ExpressionSyntax? GetArgumentExpression(
+            InvocationExpressionSyntax invocation,
+            string parameterName,
+            SemanticModel semanticModel)
+        {
+            var methodSymbol = semanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+            if (methodSymbol == null)
+            {
+                return null;
+            }
+
+            var arguments = invocation.ArgumentList.Arguments;
+
+            foreach (var argument in arguments)
+            {
+                if (argument.NameColon != null &&
+                    argument.NameColon.Name.Identifier.ValueText == parameterName)
+                {
+                    return argument.Expression;
+                }
+            }
+
+            int index = methodSymbol.Parameters.FirstOrDefault(p => p.Name == parameterName)?.Ordinal ?? -1;
+            if (index >= 0 && index < arguments.Count && arguments[index].NameColon == null)
+            {
+                return arguments[index].Expression;
+            }
+
+            return null;
         }
 
         /// <summary>

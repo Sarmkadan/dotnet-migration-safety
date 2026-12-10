@@ -10,7 +10,13 @@ namespace MigrationSafety.Analyzers.Tests
         public const string Source = @"
 namespace Microsoft.EntityFrameworkCore.Migrations
 {
-    public class OperationBuilder<T> { }
+    public class OperationBuilder<T>
+    {
+        public OperationBuilder<T> Annotation(string name, object value)
+        {
+            return this;
+        }
+    }
     public class AddColumnOperation { }
     public class CreateIndexOperation { }
     public class AlterColumnOperation { }

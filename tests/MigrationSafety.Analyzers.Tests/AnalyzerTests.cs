@@ -166,5 +166,66 @@ public class Caller
                 @"migrationBuilder.RenameColumn(name: ""OldCol"", table: ""MyTable"", newName: ""NewCol"");"),
                 Verify.Diagnostic(Descriptors.RenameColumn).WithSpan(8, 18, 8, 30).WithArguments("OldCol", "NewCol"));
         }
+
+        /// <summary>
+        /// Verifies that a <c>CreateIndex</c> annotated with <c>SqlServer:CreateIndexOnline</c> set to the literal
+        /// <c>true</c> is treated as online and produces no MIG002 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task CreateIndex_with_online_true_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.CreateIndex(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
+            .Annotation(""SqlServer:CreateIndexOnline"", true);"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>CreateIndex</c> annotated with <c>SqlServer:CreateIndexOnline</c> set to the literal
+        /// <c>false</c> is not treated as online and still produces the MIG002 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task CreateIndex_with_online_false_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG002:CreateIndex|}(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
+            .Annotation(""SqlServer:CreateIndexOnline"", false);"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>CreateIndex</c> whose online annotation value is a variable, which cannot be proven
+        /// online from syntax alone, still produces the MIG002 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task CreateIndex_with_non_literal_online_value_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"bool online = true;
+        migrationBuilder.{|MIG002:CreateIndex|}(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
+            .Annotation(""SqlServer:CreateIndexOnline"", online);"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>CreateIndex</c> with a concurrent algorithm annotation given as a string literal
+        /// in the known online set produces no MIG002 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task CreateIndex_with_online_algorithm_literal_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.CreateIndex(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
+            .Annotation(""Npgsql:CreateIndexAlgorithm"", ""CONCURRENTLY"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>CreateIndex</c> with an algorithm annotation whose value is not a known online value
+        /// still produces the MIG002 diagnostic, even when the value is a string literal.
+        /// </summary>
+        [Fact]
+        public async Task CreateIndex_with_non_online_algorithm_literal_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG002:CreateIndex|}(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
+            .Annotation(""Npgsql:CreateIndexAlgorithm"", ""BTREE"");"));
+        }
     }
 }
