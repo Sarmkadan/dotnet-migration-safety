@@ -541,6 +541,79 @@ public class SomeMigration
             Assert.Null(payload);
         }
 
+        [Fact]
+        public void SuppressionComment_WithOversizedCommentAboveMarker_StillHonoursLaterMarker()
+        {
+            var source = @"
+public class SomeMigration
+{
+    public void Up()
+    {
+        // License text " + new string('x', (1024 * 1024) + 1) + @"
+        // migration-safety:reviewed legacy column, verified empty
+        DropColumn();
+    }
+}
+";
+            var invocation = GetInvocation(source);
+
+            Assert.True(SuppressionComment.IsReviewed(invocation));
+            Assert.True(SuppressionComment.TryGetReviewedPayload(invocation, out var payload));
+            Assert.Equal("legacy column, verified empty", payload);
+        }
+
+        [Fact]
+        public void IsReviewed_WithMarkerNotAtStartOfLineComment_ReturnsFalse()
+        {
+            var invocation = GetInvocation(@"
+public class SomeMigration
+{
+    public void Up()
+    {
+        // TODO add migration-safety:reviewed later
+        DropColumn();
+    }
+}
+");
+
+            Assert.False(SuppressionComment.IsReviewed(invocation));
+        }
+
+        [Fact]
+        public void IsReviewed_WithMarkerNotAtStartOfMultiLineComment_ReturnsFalse()
+        {
+            var invocation = GetInvocation(@"
+public class SomeMigration
+{
+    public void Up()
+    {
+        /* see the runbook: migration-safety:reviewed applies to this column */
+        DropColumn();
+    }
+}
+");
+
+            Assert.False(SuppressionComment.IsReviewed(invocation));
+        }
+
+        [Fact]
+        public void IsReviewed_WithMarkerOnSecondLineOfMultiLineComment_ReturnsFalse()
+        {
+            var invocation = GetInvocation(@"
+public class SomeMigration
+{
+    public void Up()
+    {
+        /* Licensed under MIT
+           migration-safety:reviewed */
+        DropColumn();
+    }
+}
+");
+
+            Assert.False(SuppressionComment.IsReviewed(invocation));
+        }
+
 
         /// <summary>
         /// Helper method to test SuppressionComment.IsReviewed with a given source code.

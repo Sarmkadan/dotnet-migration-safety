@@ -67,6 +67,10 @@ any_text = <any_character_sequence>
 ### Not in Leading Trivia
 - `migrationBuilder.DropColumn(...); // migration-safety:reviewed` ❌ (trailing comment, not leading)
 
+### Marker Not at the Start of the Comment
+- `// TODO add migration-safety:reviewed later` ❌ (marker must be the first text in the comment)
+- `/* see migration-safety:reviewed in the runbook */` ❌
+
 ### Missing Marker
 - No comment at all ❌
 - Comment without the marker ❌
@@ -82,9 +86,11 @@ The parser uses:
 
 ```csharp
 private static readonly Regex MarkerPattern = new Regex(
-    @"migration\\s*-?\\s*safety\\s*:\\s*reviewed\\s*(\\([^)]*\\))?\\s*(.*)",
+    @"^migration\s*-?\s*safety\s*:\s*reviewed\s*(?<rules>\([^)]*\))?\s*(?<payload>.*)",
     RegexOptions.IgnoreCase | RegexOptions.Compiled);
 ```
+
+The `^` anchor applies to the trimmed comment content (without `//` or `/* */`), so the marker must be the first text in the comment.
 
 This pattern matches:
 - `migration` followed by optional whitespace, optional hyphen, optional whitespace

@@ -17,8 +17,8 @@ namespace MigrationSafety.Analyzers
     ///
     /// Accepted grammar (case-insensitive, whitespace-tolerant):
     /// <list type="bullet">
-    /// <item><c>// migration-safety:reviewed</c> followed by any text</item>
-    /// <item><c>/* migration-safety:reviewed ... */</c> containing any text</item>
+    /// <item><c>// migration-safety:reviewed</c> followed by any text; the marker must be the first text in the comment</item>
+    /// <item><c>/* migration-safety:reviewed ... */</c> containing any text; the marker must be the first text in the comment</item>
     /// <item>Any whitespace variations around colons, parentheses, and keywords</item>
     /// <item>Trailing text such as reviewer names, dates, or additional notes</item>
     /// </list>
@@ -41,9 +41,10 @@ namespace MigrationSafety.Analyzers
         public const string Marker = "migration-safety:reviewed";
 
         // Case-insensitive, whitespace-tolerant regex pattern for the marker
+        // Anchored at the start of the comment content: the marker must lead the comment.
         // Allows: optional whitespace around colon, optional parentheses with content, any trailing text
         private static readonly Regex MarkerPattern = new Regex(
-            @"migration\s*-?\s*safety\s*:\s*reviewed\s*(?<rules>\([^)]*\))?\s*(?<payload>.*)",
+            @"^migration\s*-?\s*safety\s*:\s*reviewed\s*(?<rules>\([^)]*\))?\s*(?<payload>.*)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>
@@ -118,27 +119,18 @@ namespace MigrationSafety.Analyzers
             {
                 var content = ExtractCommentContent(trivia.ToString());
 
-                // Validate input length to prevent memory exhaustion attacks
+                // Validate input length to prevent memory exhaustion attacks. An oversized comment
+                // cannot be a marker, but it must not hide a valid marker in a later comment.
                 if (content.Length > InputValidation.MaxCommentLength)
                 {
-                    payload = null;
-                    return false;
+                    continue;
                 }
 
-                try
+                var match = MarkerPattern.Match(content);
+                if (match.Success)
                 {
-                    var match = MarkerPattern.Match(content);
-                    if (match.Success)
-                    {
-                        payload = match.Groups["payload"].Value.Trim();
-                        return true;
-                    }
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    // Timeout occurred during matching - treat as no match
-                    payload = null;
-                    return false;
+                    payload = match.Groups["payload"].Value.Trim();
+                    return true;
                 }
             }
 
