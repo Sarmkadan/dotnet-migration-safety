@@ -47,7 +47,7 @@ namespace Microsoft.EntityFrameworkCore.Migrations
         {
             return null;
         }
-        public OperationBuilder<AlterColumnOperation> AlterColumn(string name, string table, bool? nullable = null, int? maxLength = null, int? precision = null, int? scale = null, bool? unicode = null)
+        public OperationBuilder<AlterColumnOperation> AlterColumn(string name, string table, bool? nullable = null, int? maxLength = null, int? precision = null, int? scale = null, bool? unicode = null, bool? oldNullable = null)
         {
             return null;
         }

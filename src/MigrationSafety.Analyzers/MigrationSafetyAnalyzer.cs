@@ -200,18 +200,19 @@ namespace MigrationSafety.Analyzers
             SyntaxNodeAnalysisContext context,
             Location reportLocation)
         {
+            // Type narrowing (maxLength, precision, scale, unicode) takes precedence: it can truncate data,
+            // so it must not be downgraded by a widening nullable change in the same call
+            var typeNarrowingDiagnostic = AnalyzeTypeNarrowing(invocation, method, context, reportLocation);
+            if (typeNarrowingDiagnostic != null)
+            {
+                return typeNarrowingDiagnostic;
+            }
+
             // Analyze nullable parameter
             var nullableDiagnostic = AnalyzeNullableChange(invocation, method, context, reportLocation);
             if (nullableDiagnostic != null)
             {
                 return nullableDiagnostic;
-            }
-
-            // Analyze type narrowing (maxLength, precision, scale)
-            var typeNarrowingDiagnostic = AnalyzeTypeNarrowing(invocation, method, context, reportLocation);
-            if (typeNarrowingDiagnostic != null)
-            {
-                return typeNarrowingDiagnostic;
             }
 
             // Default to warning for other AlterColumn changes
@@ -253,7 +254,15 @@ namespace MigrationSafety.Analyzers
                     }
                     else if (newNullable == true)
                     {
-                        // true -> widening, safe operation - Info
+                        // true -> widening, safe operation - Info, but only when the column was not already
+                        // nullable. oldNullable: true means nothing changes, and a non-literal oldNullable
+                        // cannot be proven to be false, so both fall through to the default Warning.
+                        var oldNullableArg = MigrationBuilderCalls.GetNamedArgument(invocation, method, "oldNullable");
+                        if (oldNullableArg != null && oldNullableArg.Expression is not LiteralExpressionSyntax { Token.Value: false })
+                        {
+                            return null;
+                        }
+
                         return Diagnostic.Create(
                             Descriptors.TableRewrite,
                             reportLocation,

@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 /// <summary>
@@ -78,6 +79,131 @@ public class SomeMigration : Migration
         {
             await Verify.AnalyzerAsync(Wrap(
                 @"migrationBuilder.{|MIG003:AlterColumn<string>|}(name: ""Status"", table: ""Orders"");"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: true</c> and no <c>oldNullable</c> is a widening change
+        /// and is reported as an Info-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_without_oldNullable_is_info()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", nullable: true);"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSeverity(DiagnosticSeverity.Info)
+                    .WithSpan(8, 18, 8, 29).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: true</c> and <c>oldNullable: false</c> is a widening change
+        /// and is reported as an Info-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_oldNullable_false_is_info()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", nullable: true, oldNullable: false);"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSeverity(DiagnosticSeverity.Info)
+                    .WithSpan(8, 18, 8, 29).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: true</c> and <c>oldNullable: true</c> changes nothing about
+        /// nullability and keeps the default Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_oldNullable_true_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: true, oldNullable: true);"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: true</c> and a non-literal <c>oldNullable</c> is not proven
+        /// to be a widening change and keeps the default Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_non_literal_oldNullable_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"bool wasNullable = false; migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: true, oldNullable: wasNullable);"));
+        }
+
+        /// <summary>
+        /// Verifies that a narrowing <c>maxLength</c> takes precedence over a widening <c>nullable: true</c>, so the
+        /// operation stays a Warning-level MIG003 diagnostic instead of being downgraded to Info.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_maxLength_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: true, maxLength: 50);"));
+        }
+
+        /// <summary>
+        /// Verifies that a narrowing <c>maxLength</c> with <c>nullable: true</c> and <c>oldNullable: false</c> stays a
+        /// Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_oldNullable_false_and_maxLength_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: true, oldNullable: false, maxLength: 50);"));
+        }
+
+        /// <summary>
+        /// Verifies that a narrowing <c>maxLength</c> with <c>nullable: true</c> and <c>oldNullable: true</c> stays a
+        /// Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_true_with_oldNullable_true_and_maxLength_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: true, oldNullable: true, maxLength: 50);"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: false</c> and a narrowing <c>maxLength</c> is a
+        /// Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_false_with_maxLength_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: false, maxLength: 50);"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: false</c> and <c>oldNullable: true</c> (a tightening
+        /// change) is a Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_false_with_oldNullable_true_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: false, oldNullable: true);"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable: false</c> and <c>oldNullable: false</c> (no nullability
+        /// change) keeps the default Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_nullable_false_with_oldNullable_false_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", nullable: false, oldNullable: false);"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with a narrowing <c>maxLength</c> and no <c>nullable</c> argument is a
+        /// Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_maxLength_only_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(name: ""Status"", table: ""Orders"", maxLength: 50);"));
         }
 
         /// <summary>
