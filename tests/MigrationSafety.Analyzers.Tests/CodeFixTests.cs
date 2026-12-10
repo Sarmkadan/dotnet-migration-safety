@@ -244,5 +244,40 @@ public class SomeMigration : Migration
 
             await Verify.CodeFixAsync(source, fixedSource, codeActionIndex: 1);
         }
+
+        /// <summary>
+        /// Round-trip: applies the trailing-comment fix to a <c>DropColumn</c> call, then verifies the
+        /// analyzer no longer reports MIG001 on the patched source.
+        /// </summary>
+        [Fact]
+        public async Task TrailingMarker_fix_silences_the_analyzer()
+        {
+            const string source = @"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.{|MIG001:DropColumn|}(name: ""Notes"", table: ""Orders"");
+    }
+}
+";
+
+            const string fixedSource = @"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders""); // migration-safety:reviewed (MIG001) TODO: document why this is safe
+    }
+}
+";
+
+            await Verify.CodeFixAsync(source, fixedSource, codeActionIndex: 1);
+            await Verify.AnalyzerAsync(fixedSource);
+        }
     }
 }

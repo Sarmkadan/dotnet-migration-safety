@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -9,7 +10,7 @@ namespace MigrationSafety.Analyzers
     /// <summary>
     /// The analyzer honours an inline opt-out so a human who has genuinely reviewed a risky
     /// operation can silence it without a global suppression. The marker lives as a leading
-    /// comment on the statement that contains the call.
+    /// comment on the statement that contains the call, or as a trailing comment on the same line.
     ///
     /// The parser is intentionally tolerant of formatting drift to survive code formatting tools
     /// (dotnet format, Rider), extra whitespace, comment style changes, or hand-edited comments.
@@ -46,13 +47,13 @@ namespace MigrationSafety.Analyzers
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>
-        /// Determines whether the specified syntax node has a leading comment containing the
-        /// migration-safety review marker.
+        /// Determines whether the statement containing the specified syntax node has a leading or
+        /// same-line trailing comment containing the migration-safety review marker.
         /// </summary>
         /// <param name="node">The syntax node to check for a suppression comment.</param>
         /// <returns>
-        /// <see langword="true" /> if the node has a leading comment containing the
-        /// migration-safety:reviewed marker; otherwise, <see langword="false" />.
+        /// <see langword="true" /> if the enclosing statement has a leading or trailing comment
+        /// containing the migration-safety:reviewed marker; otherwise, <see langword="false" />.
         /// </returns>
         /// <exception cref="ArgumentNullException">
         /// Thrown when <paramref name="node" /> is <see langword="null" />.
@@ -65,46 +66,7 @@ namespace MigrationSafety.Analyzers
             }
 
             var statement = node.FirstAncestorOrSelf<StatementSyntax>();
-            if (statement == null)
-            {
-                return false;
-            }
-
-            foreach (var trivia in statement.GetLeadingTrivia())
-            {
-                if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) &&
-                    !trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
-                {
-                    continue;
-                }
-
-                var commentText = trivia.ToString();
-
-                // Extract comment content (remove leading // or /* and trailing */)
-                string content = ExtractCommentContent(commentText);
-
-                // Validate input length to prevent memory exhaustion attacks
-                if (content.Length > InputValidation.MaxCommentLength)
-                {
-                    return false;
-                }
-
-                // Check if the content matches the marker pattern (case-insensitive, whitespace-tolerant)
-                try
-                {
-                    if (MarkerPattern.IsMatch(content))
-                    {
-                        return true;
-                    }
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    // Timeout occurred during matching - treat as no match
-                    return false;
-                }
-            }
-
-            return false;
+            return statement != null && TryFindMarker(statement, out _);
         }
 
         /// <summary>
@@ -135,14 +97,25 @@ namespace MigrationSafety.Analyzers
                 return false;
             }
 
-            foreach (var trivia in statement.GetLeadingTrivia())
-            {
-                if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) &&
-                    !trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
-                {
-                    continue;
-                }
+            return TryFindMarker(statement, out payload);
+        }
 
+        /// <summary>
+        /// Scans the comment trivia attached to <paramref name="statement"/> - leading comments first,
+        /// then trailing comments on the same line - for the review marker.
+        /// </summary>
+        /// <param name="statement">The statement whose comment trivia is scanned.</param>
+        /// <param name="payload">Receives the trimmed trailing text of the first matching comment, or <see langword="null" />.</param>
+        /// <returns><see langword="true" /> if a marker comment was found; otherwise, <see langword="false" />.</returns>
+        private static bool TryFindMarker(StatementSyntax statement, out string? payload)
+        {
+            var comments = statement.GetLeadingTrivia()
+                .Concat(statement.GetTrailingTrivia())
+                .Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) ||
+                                 trivia.IsKind(SyntaxKind.MultiLineCommentTrivia));
+
+            foreach (var trivia in comments)
+            {
                 var content = ExtractCommentContent(trivia.ToString());
 
                 // Validate input length to prevent memory exhaustion attacks

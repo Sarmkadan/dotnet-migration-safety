@@ -227,14 +227,15 @@ namespace MigrationSafety.Analyzers
 
             var comment = SyntaxFactory.Comment(BuildMarkerText(new[] { diagnosticId }, DefaultNote, leadingSpace: " "));
 
-            var newTrailing = trailing.Add(comment);
-
-            if (!newTrailing.Any(t => t.IsKind(SyntaxKind.EndOfLineTrivia)))
+            // The end-of-line belongs to the trailing trivia too; the comment must sit before it so the
+            // marker stays on the statement's line instead of landing on the next one.
+            var eolIndex = trailing.IndexOf(SyntaxKind.EndOfLineTrivia);
+            if (eolIndex >= 0)
             {
-                newTrailing = newTrailing.Add(SyntaxFactory.ElasticEndOfLine("\n"));
+                return statement.WithTrailingTrivia(trailing.Insert(eolIndex, comment));
             }
 
-            return statement.WithTrailingTrivia(newTrailing);
+            return statement.WithTrailingTrivia(trailing.Add(comment).Add(SyntaxFactory.ElasticEndOfLine("\n")));
         }
 
         /// <summary>

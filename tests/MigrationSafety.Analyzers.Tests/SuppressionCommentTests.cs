@@ -208,11 +208,10 @@ public class SomeMigration
         }
 
         /// <summary>
-        /// Verifies that IsReviewed returns false when the marker appears in a trailing comment on the same line.
-        /// The method only checks leading trivia, not trailing trivia.
+        /// Verifies that IsReviewed returns true when the marker appears in a trailing comment on the same line.
         /// </summary>
         [Fact]
-        public void IsReviewed_WithTrailingCommentOnSameLine_ReturnsFalse()
+        public void IsReviewed_WithTrailingCommentOnSameLine_ReturnsTrue()
         {
             var source = @"
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -227,7 +226,26 @@ public class SomeMigration
 ";
 
             var result = TestSuppressionComment(source);
-            Assert.False(result);
+            Assert.True(result);
+        }
+
+        /// <summary>
+        /// Verifies that IsReviewed returns true when a trailing same-line marker carries a free-text reason.
+        /// </summary>
+        [Fact]
+        public void IsReviewed_WithTrailingMarkerAndReason_ReturnsTrue()
+        {
+            var invocation = GetInvocation(MigrationBuilderStub.Source + @"
+public class SomeMigration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders""); // migration-safety:reviewed reason
+    }
+}
+");
+
+            Assert.True(SuppressionComment.IsReviewed(invocation));
         }
 
         /// <summary>
