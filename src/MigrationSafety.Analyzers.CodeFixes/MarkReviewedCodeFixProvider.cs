@@ -51,7 +51,8 @@ namespace MigrationSafety.Analyzers
             DiagnosticIds.TableRewrite,
             DiagnosticIds.DropTable,
             DiagnosticIds.AddNotNullColumn,
-            DiagnosticIds.RenameColumn);
+            DiagnosticIds.RenameColumn,
+            DiagnosticIds.RenameTable);
 
         /// <inheritdoc />
         public override FixAllProvider GetFixAllProvider() => MarkReviewedFixAllProvider.Instance;

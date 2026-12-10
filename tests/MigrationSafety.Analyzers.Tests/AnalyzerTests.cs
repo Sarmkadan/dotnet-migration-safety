@@ -145,13 +145,26 @@ public class Caller
         }
 
         /// <summary>
-        /// Verifies that the analyzer flags a <c>RenameTable</c> operation as unsafe, emitting the MIG006 diagnostic.
+        /// Verifies that the analyzer flags a <c>RenameTable</c> operation as unsafe, emitting the MIG007 diagnostic
+        /// with the table name and new name as message arguments.
         /// </summary>
         [Fact]
         public async Task RenameTable_is_flagged()
         {
             await Verify.AnalyzerAsync(Wrap(
-                @"migrationBuilder.{|MIG006:RenameTable|}(name: ""OldTable"", newName: ""NewTable"");"));
+                @"migrationBuilder.RenameTable(name: ""OldTable"", newName: ""NewTable"");"),
+                Verify.Diagnostic(Descriptors.RenameTable).WithSpan(8, 18, 8, 29).WithArguments("OldTable", "NewTable"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>RenameColumn</c> operation keeps reporting its own MIG006 diagnostic and not MIG007.
+        /// </summary>
+        [Fact]
+        public async Task RenameColumn_keeps_its_own_diagnostic_id()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.RenameColumn(name: ""OldCol"", table: ""MyTable"", newName: ""NewCol"");"),
+                Verify.Diagnostic(Descriptors.RenameColumn).WithSpan(8, 18, 8, 30).WithArguments("OldCol", "NewCol"));
         }
     }
 }

@@ -70,6 +70,16 @@ namespace MigrationSafety.Analyzers
             description: "Renaming a column or table changes the schema name, which can break rolling deployments where older application versions still reference the previous name. Review and coordinate deployments carefully.",
             helpLinkUri: HelpUriBase + "MIG006.md");
 
+        internal static readonly DiagnosticDescriptor RenameTable = new DiagnosticDescriptor(
+            id: DiagnosticIds.RenameTable,
+            title: "Rename table breaks rolling deploys",
+            messageFormat: "RenameTable('{0}') to '{1}' breaks rolling deploys - old app version still queries the old table name",
+            category: DiagnosticIds.Category,
+            defaultSeverity: DiagnosticSeverity.Info,
+            isEnabledByDefault: true,
+            description: "Renaming a table changes its name in the schema, which breaks rolling deployments where older application versions still query the previous name. Review and coordinate deployments carefully.",
+            helpLinkUri: HelpUriBase + "MIG007.md");
+
         internal static readonly DiagnosticDescriptor UnreviewedSuppression = new DiagnosticDescriptor(
             id: DiagnosticIds.UnreviewedSuppression,
             title: "Unreviewed migration-safety suppression comment",

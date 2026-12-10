@@ -22,7 +22,8 @@ namespace MigrationSafety.Analyzers
                 Descriptors.TableRewrite,
                 Descriptors.DropTable,
                 Descriptors.AddNotNullColumn,
-                Descriptors.RenameColumn);
+                Descriptors.RenameColumn,
+                Descriptors.RenameTable);
 
         public override void Initialize(AnalysisContext context)
         {
@@ -104,7 +105,7 @@ namespace MigrationSafety.Analyzers
                     break;
 
                 case "RenameTable":
-                    Report(context, invocation, method, Descriptors.RenameColumn, reportLocation, "name", "newName");
+                    Report(context, invocation, method, Descriptors.RenameTable, reportLocation, "name", "newName");
                     break;
             }
         }

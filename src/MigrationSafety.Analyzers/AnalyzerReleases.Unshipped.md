@@ -6,3 +6,4 @@
 Rule ID | Category | Severity | Notes
 --------|----------|----------|---------------------------------------
 MIG004  | MigrationSafety | Warning | DropTable is destructive
+MIG007  | MigrationSafety | Info | RenameTable breaks rolling deploys

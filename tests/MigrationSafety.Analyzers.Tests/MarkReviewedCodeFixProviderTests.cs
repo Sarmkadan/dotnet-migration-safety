@@ -24,7 +24,7 @@ namespace MigrationSafety.Analyzers.Tests
 
             // Assert
             Assert.NotEmpty(fixableIds);
-            Assert.Equal(6, fixableIds.Length);
+            Assert.Equal(7, fixableIds.Length);
 
             // Verify all expected diagnostic IDs are present
             Assert.Contains(DiagnosticIds.DropColumn, fixableIds);
@@ -33,6 +33,7 @@ namespace MigrationSafety.Analyzers.Tests
             Assert.Contains(DiagnosticIds.DropTable, fixableIds);
             Assert.Contains(DiagnosticIds.AddNotNullColumn, fixableIds);
             Assert.Contains(DiagnosticIds.RenameColumn, fixableIds);
+            Assert.Contains(DiagnosticIds.RenameTable, fixableIds);
         }
 
         /// <summary>
