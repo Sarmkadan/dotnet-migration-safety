@@ -227,7 +227,7 @@ namespace MigrationSafety.Analyzers
             SyntaxNodeAnalysisContext context,
             Location reportLocation)
         {
-            var nullableArg = MigrationBuilderCalls.GetNamedArgument(invocation, method, "nullable");
+            var nullableArg = MigrationBuilderCalls.GetArgument(invocation, method, "nullable");
             if (nullableArg == null)
             {
                 return null; // No nullable parameter change
@@ -257,7 +257,7 @@ namespace MigrationSafety.Analyzers
                         // true -> widening, safe operation - Info, but only when the column was not already
                         // nullable. oldNullable: true means nothing changes, and a non-literal oldNullable
                         // cannot be proven to be false, so both fall through to the default Warning.
-                        var oldNullableArg = MigrationBuilderCalls.GetNamedArgument(invocation, method, "oldNullable");
+                        var oldNullableArg = MigrationBuilderCalls.GetArgument(invocation, method, "oldNullable");
                         if (oldNullableArg != null && oldNullableArg.Expression is not LiteralExpressionSyntax { Token.Value: false })
                         {
                             return null;
@@ -297,7 +297,7 @@ namespace MigrationSafety.Analyzers
             string argumentName,
             Func<object?, bool> isNarrowing)
         {
-            var argument = MigrationBuilderCalls.GetNamedArgument(invocation, method, argumentName);
+            var argument = MigrationBuilderCalls.GetArgument(invocation, method, argumentName);
             if (argument?.Expression is not LiteralExpressionSyntax literal || !isNarrowing(literal.Token.Value))
             {
                 return null;

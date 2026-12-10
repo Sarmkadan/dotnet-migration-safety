@@ -106,5 +106,111 @@ public class TestClass
             bool result = MigrationBuilderCalls.IsMigrationBuilderMethod(methodSymbol);
             Assert.False(result, "DropColumn on an unrelated type should not be recognised as a MigrationBuilder method.");
         }
+
+        /// <summary>
+        /// Compiles a single <c>migrationBuilder.AlterColumn(...)</c> call against the stub and returns the
+        /// invocation together with the resolved method symbol.
+        /// </summary>
+        private static (InvocationExpressionSyntax Invocation, IMethodSymbol Method) GetAlterColumnCall(string call)
+        {
+            var source = @"
+using Microsoft.EntityFrameworkCore.Migrations;
+" + MigrationBuilderStub.Source + @"
+public class TestClass
+{
+    public void Test()
+    {
+        var migrationBuilder = new MigrationBuilder();
+        " + call + @"
+    }
+}
+";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var runtimeDir = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
+            var references = new MetadataReference[]
+            {
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(System.IO.Path.Combine(runtimeDir, "System.Runtime.dll")),
+            };
+
+            var compilation = CSharpCompilation.Create(
+                assemblyName: "MigrationBuilderCallsTests_AlterColumn",
+                syntaxTrees: new[] { syntaxTree },
+                references: references,
+                options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var model = compilation.GetSemanticModel(syntaxTree);
+            var invocation = syntaxTree.GetRoot()
+                .DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Single(i => i.Expression is MemberAccessExpressionSyntax m && m.Name.Identifier.ValueText == "AlterColumn");
+
+            var method = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+            Assert.NotNull(method);
+            return (invocation, method);
+        }
+
+        /// <summary>
+        /// Verifies that <see cref="MigrationBuilderCalls.GetArgument"/> resolves an argument passed by name
+        /// and returns null for a parameter that was not supplied.
+        /// </summary>
+        [Fact]
+        public void GetArgument_named_arguments_are_resolved()
+        {
+            var (invocation, method) = GetAlterColumnCall(
+                @"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", nullable: false);");
+
+            var nullable = MigrationBuilderCalls.GetArgument(invocation, method, "nullable");
+            Assert.NotNull(nullable);
+            Assert.Equal("false", nullable.Expression.ToString());
+
+            Assert.Null(MigrationBuilderCalls.GetArgument(invocation, method, "maxLength"));
+        }
+
+        /// <summary>
+        /// Verifies that <see cref="MigrationBuilderCalls.GetArgument"/> resolves arguments passed positionally,
+        /// using the parameter's ordinal in the method signature.
+        /// </summary>
+        [Fact]
+        public void GetArgument_positional_arguments_are_resolved()
+        {
+            var (invocation, method) = GetAlterColumnCall(
+                @"migrationBuilder.AlterColumn(""Status"", ""Orders"", false, 50);");
+
+            var nullable = MigrationBuilderCalls.GetArgument(invocation, method, "nullable");
+            Assert.NotNull(nullable);
+            Assert.Equal("false", nullable.Expression.ToString());
+
+            var maxLength = MigrationBuilderCalls.GetArgument(invocation, method, "maxLength");
+            Assert.NotNull(maxLength);
+            Assert.Equal("50", maxLength.Expression.ToString());
+
+            Assert.Null(MigrationBuilderCalls.GetArgument(invocation, method, "oldNullable"));
+        }
+
+        /// <summary>
+        /// Verifies that <see cref="MigrationBuilderCalls.GetArgument"/> handles a call that mixes positional
+        /// and named arguments: positional arguments bind by ordinal, named ones bind by name.
+        /// </summary>
+        [Fact]
+        public void GetArgument_mixed_arguments_are_resolved()
+        {
+            var (invocation, method) = GetAlterColumnCall(
+                @"migrationBuilder.AlterColumn(""Status"", ""Orders"", false, maxLength: 50, oldNullable: true);");
+
+            var nullable = MigrationBuilderCalls.GetArgument(invocation, method, "nullable");
+            Assert.NotNull(nullable);
+            Assert.Equal("false", nullable.Expression.ToString());
+
+            var maxLength = MigrationBuilderCalls.GetArgument(invocation, method, "maxLength");
+            Assert.NotNull(maxLength);
+            Assert.Equal("50", maxLength.Expression.ToString());
+
+            var oldNullable = MigrationBuilderCalls.GetArgument(invocation, method, "oldNullable");
+            Assert.NotNull(oldNullable);
+            Assert.Equal("true", oldNullable.Expression.ToString());
+
+            Assert.Null(MigrationBuilderCalls.GetArgument(invocation, method, "precision"));
+        }
     }
 }

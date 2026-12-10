@@ -295,5 +295,46 @@ namespace MigrationSafety.Analyzers
 
             return null;
         }
+
+        /// <summary>
+        /// Resolves the argument passed for the parameter called <paramref name="parameterName"/>, whether it was
+        /// supplied by name or positionally. A named argument wins; otherwise the argument at the parameter's
+        /// ordinal is used, provided it is not itself named. Returns null when the parameter was not supplied.
+        /// </summary>
+        internal static ArgumentSyntax? GetArgument(
+            InvocationExpressionSyntax invocation,
+            IMethodSymbol method,
+            string parameterName)
+        {
+            if (invocation == null)
+            {
+                throw new ArgumentNullException(nameof(invocation));
+            }
+
+            if (method == null)
+            {
+                throw new ArgumentNullException(nameof(method));
+            }
+
+            if (parameterName == null)
+            {
+                throw new ArgumentNullException(nameof(parameterName));
+            }
+
+            var named = GetNamedArgument(invocation, method, parameterName);
+            if (named != null)
+            {
+                return named;
+            }
+
+            var arguments = invocation.ArgumentList.Arguments;
+            int index = method.Parameters.FirstOrDefault(p => p.Name == parameterName)?.Ordinal ?? -1;
+            if (index >= 0 && index < arguments.Count && arguments[index].NameColon == null)
+            {
+                return arguments[index];
+            }
+
+            return null;
+        }
     }
 }

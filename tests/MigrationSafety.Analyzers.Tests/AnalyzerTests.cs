@@ -196,6 +196,17 @@ public class SomeMigration : Migration
         }
 
         /// <summary>
+        /// Verifies that <c>AlterColumn</c> with <c>nullable</c> passed positionally as <c>false</c> is still
+        /// analysed and reported as a Warning-level MIG003 diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_positional_nullable_false_is_warning()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG003:AlterColumn|}(""Status"", ""Orders"", false);"));
+        }
+
+        /// <summary>
         /// Verifies that <c>AlterColumn</c> with a narrowing <c>maxLength</c> and no <c>nullable</c> argument is a
         /// Warning-level MIG003 diagnostic.
         /// </summary>
