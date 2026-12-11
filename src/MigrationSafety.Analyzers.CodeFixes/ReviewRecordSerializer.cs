@@ -57,7 +57,10 @@ namespace MigrationSafety.Analyzers
                 MigrationFile = record.MigrationFile,
             };
 
-            var json = JsonSerializer.Serialize(dto, Options);
+            // System.Text.Json leaves '/' unescaped, so a value such as "*/" would end a /* */ comment
+            // that embeds the payload. Every '/' in compact output sits inside a string, and none of
+            // the escape sequences the serializer emits contain one, so "\/" is a safe substitution.
+            var json = JsonSerializer.Serialize(dto, Options).Replace("/", "\\/");
 
             // Security: Validate serialized size doesn't exceed limits
             if (json.Length > MaxJsonPayloadSize)
@@ -106,7 +109,7 @@ namespace MigrationSafety.Analyzers
             var dateUtc = DateTime.Parse(
                 dto.DateUtc,
                 CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind | DateTimeStyles.AssumeUniversal);
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 
             // schemaVersion defaults to 0 when absent, which identifies pre-versioning payloads;
             // treat those as schema version 1 (the original, unversioned shape).
