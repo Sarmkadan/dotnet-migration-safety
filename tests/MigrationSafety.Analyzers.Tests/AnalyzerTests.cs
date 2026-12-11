@@ -364,5 +364,103 @@ public class Caller
                 @"migrationBuilder.{|MIG002:CreateIndex|}(name: ""IX_Orders_CustomerId"", table: ""Orders"", column: ""CustomerId"")
             .Annotation(""Npgsql:CreateIndexAlgorithm"", ""BTREE"");"));
         }
+
+        /// <summary>
+        /// Verifies that a migration deriving from an intermediate abstract base class, which itself derives from
+        /// <c>Migration</c>, is treated as a migration and its <c>DropColumn</c> is flagged.
+        /// </summary>
+        [Fact]
+        public async Task Operation_in_class_deriving_from_intermediate_migration_base_is_flagged()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public abstract class ProjectMigrationBase : Migration
+{
+}
+
+public class AddNotesToOrders : ProjectMigrationBase
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.{|MIG001:DropColumn|}(name: ""Notes"", table: ""Orders"");
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// Verifies that a plain class which takes a <c>MigrationBuilder</c> parameter but does not derive from
+        /// <c>Migration</c> is not analyzed, so its <c>DropColumn</c> produces no diagnostic.
+        /// </summary>
+        [Fact]
+        public async Task Operation_in_class_taking_migration_builder_but_not_deriving_from_migration_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class MigrationHelper
+{
+    public void Apply(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// Verifies that a migration class split across two files, where only the first part declares the base list,
+        /// still has its <c>DropColumn</c> in the second part flagged.
+        /// </summary>
+        [Fact]
+        public async Task Operation_in_partial_migration_part_without_base_list_is_flagged()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public partial class AddNotesToOrders : Migration
+{
+}
+",
+@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public partial class AddNotesToOrders
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.{|MIG001:DropColumn|}(name: ""Notes"", table: ""Orders"");
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// Verifies that a class nested inside a migration is analyzed on its own declared base: because it does not
+        /// derive from <c>Migration</c>, a <c>DropColumn</c> inside it is not flagged, even though its containing class is a migration.
+        /// </summary>
+        [Fact]
+        public async Task Operation_in_nested_class_inside_migration_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class AddNotesToOrders : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+    }
+
+    public class Inner
+    {
+        public void Run(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+        }
+    }
+}
+");
+        }
     }
 }

@@ -25,6 +25,21 @@ namespace MigrationSafety.Analyzers.Tests
             await test.RunAsync(CancellationToken.None);
         }
 
+        /// <summary>
+        /// Runs the analyzer over two source files compiled together, for cases such as a partial class split across files.
+        /// </summary>
+        internal static async Task AnalyzerAsync(string source, string additionalSource, params DiagnosticResult[] expected)
+        {
+            var test = new CSharpAnalyzerTest<MigrationSafetyAnalyzer, DefaultVerifier>
+            {
+                TestCode = source,
+            };
+            test.TestState.Sources.Add(("MigrationBuilderStub.cs", MigrationBuilderStub.Source));
+            test.TestState.Sources.Add(("Additional.cs", additionalSource));
+            test.ExpectedDiagnostics.AddRange(expected);
+            await test.RunAsync(CancellationToken.None);
+        }
+
         internal static async Task CodeFixAsync(string source, string fixedSource, int codeActionIndex = 0, params DiagnosticResult[] expected)
         {
             var test = new CSharpCodeFixTest<MigrationSafetyAnalyzer, MarkReviewedCodeFixProvider, DefaultVerifier>
