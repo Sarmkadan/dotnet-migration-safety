@@ -218,6 +218,96 @@ public class SomeMigration : Migration
         }
 
         /// <summary>
+        /// Verifies that <c>AlterColumn</c> with a literal narrowing type argument (<c>maxLength</c> of 50 or more,
+        /// <c>precision</c>, <c>scale</c>, or <c>unicode: false</c>) is a Warning-level MIG003 diagnostic whose
+        /// arguments are the column and table names.
+        /// </summary>
+        [Theory]
+        [InlineData("maxLength: 50")]
+        [InlineData("precision: 18")]
+        [InlineData("scale: 2")]
+        [InlineData("unicode: false")]
+        public async Task AlterColumn_literal_type_narrowing_is_warning_with_names(string narrowingArgument)
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                $@"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", {narrowingArgument});"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSpan(8, 18, 8, 29).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>AlterColumn</c> with a type argument that is not narrowing (<c>maxLength: -1</c> for
+        /// unlimited length, or <c>unicode: true</c>) falls through to the default Warning-level MIG003 diagnostic
+        /// whose arguments are the column and table names.
+        /// </summary>
+        [Theory]
+        [InlineData("maxLength: -1")]
+        [InlineData("unicode: true")]
+        public async Task AlterColumn_non_narrowing_type_argument_is_default_warning_with_names(string nonNarrowingArgument)
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                $@"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", {nonNarrowingArgument});"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSpan(8, 18, 8, 29).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that a non-narrowing type argument (<c>maxLength: -1</c> or <c>unicode: true</c>) does not take the
+        /// narrowing branch, so a <c>nullable: true</c> widening in the same call is still reported as Info-level MIG003.
+        /// </summary>
+        [Theory]
+        [InlineData("maxLength: -1")]
+        [InlineData("unicode: true")]
+        public async Task AlterColumn_non_narrowing_type_argument_still_reaches_nullable_widening(string nonNarrowingArgument)
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                $@"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", nullable: true, {nonNarrowingArgument});"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSeverity(DiagnosticSeverity.Info)
+                    .WithSpan(8, 18, 8, 29).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>maxLength</c> given as a <c>const</c> field reference, which is not a literal, does not take
+        /// the narrowing branch and produces the default Warning-level MIG003 diagnostic with the column and table names.
+        /// </summary>
+        [Fact]
+        public async Task AlterColumn_maxLength_from_const_field_is_default_warning_with_names()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    private const int MaxLength = 50;
+
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", maxLength: MaxLength);
+    }
+}
+",
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSpan(10, 26, 10, 37).WithArguments("Status", "Orders"));
+        }
+
+        /// <summary>
+        /// Verifies that when the column or table name is not a string literal, the MIG003 diagnostic arguments
+        /// use <c>?</c> in place of that name, while a literal name is still reported as written.
+        /// </summary>
+        [Theory]
+        [InlineData("string column = \"Status\";", "name: column", "table: \"Orders\"", "?", "Orders")]
+        [InlineData("string table = \"Orders\";", "name: \"Status\"", "table: table", "Status", "?")]
+        [InlineData("string column = \"Status\"; string table = \"Orders\";", "name: column", "table: table", "?", "?")]
+        public async Task AlterColumn_non_literal_names_report_question_mark(
+            string declarations,
+            string nameArgument,
+            string tableArgument,
+            string expectedName,
+            string expectedTable)
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                $"{declarations}\nmigrationBuilder.AlterColumn({nameArgument}, {tableArgument}, maxLength: 50);"),
+                Verify.Diagnostic(Descriptors.TableRewrite).WithSpan(9, 18, 9, 29).WithArguments(expectedName, expectedTable));
+        }
+
+        /// <summary>
         /// Verifies that the analyzer correctly understands positional arguments and still emits the MIG001 diagnostic for a <c>DropColumn</c> call.
         /// </summary>
         [Fact]
