@@ -6,4 +6,6 @@
 Rule ID | Category | Severity | Notes
 --------|----------|----------|---------------------------------------
 MIG004  | MigrationSafety | Warning | DropTable is destructive
+MIG005  | MigrationSafety | Warning | AddColumn non-nullable without default
+MIG006  | MigrationSafety | Info | RenameColumn breaks rolling deploys
 MIG007  | MigrationSafety | Info | RenameTable breaks rolling deploys

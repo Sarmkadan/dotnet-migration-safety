@@ -13,13 +13,26 @@ and data loss.
 | [MIG002](docs/rules/MIG002.md) | `CreateIndex` | Plain `CREATE INDEX` locks writes for the whole build |
 | [MIG003](docs/rules/MIG003.md) | `AlterColumn` (type / nullability change) | Full table rewrite under an exclusive lock |
 | [MIG004](docs/rules/MIG004.md) | `DropTable` | Deletes every row; cannot be rolled forward |
+| [MIG005](docs/rules/MIG005.md) | `AddColumn` with `nullable: false` and no default | Fails on populated tables; no value for existing rows |
+| [MIG006](docs/rules/MIG006.md) | `RenameColumn` | Older instances still query the old name during a rolling deploy |
 
-All rules ship as **warnings** by default. Promote them to errors in CI with a line
-in your `.editorconfig`:
+MIG001–MIG005 default to **warning**; MIG006 and MIG007 default to **info**. Promote any of
+them to errors in CI with a line in your `.editorconfig`:
 
 ```ini
 dotnet_diagnostic.MIG001.severity = error
 ```
+
+### Analyzing `Down()` methods
+
+By default, calls inside `Down()` are not analyzed. To include them, opt in via `.editorconfig`:
+
+```ini
+[*.cs]
+mig_safety.analyze_down = true
+```
+
+The value is matched case-insensitively; only `true` enables it.
 
 ## Install
 
