@@ -15,6 +15,11 @@ namespace MigrationSafety.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class MigrationSafetyAnalyzer : DiagnosticAnalyzer
     {
+        /// <summary>
+        /// Metadata name of the EF Core base class that every migration derives from.
+        /// </summary>
+        private const string MigrationMetadataName = "Microsoft.EntityFrameworkCore.Migrations.Migration";
+
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
             ImmutableArray.Create(
                 Descriptors.DropColumn,
@@ -35,10 +40,23 @@ namespace MigrationSafety.Analyzers
             // Designer files - would silently be skipped.
             context.ConfigureGeneratedCodeAnalysis(
                 GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+            context.RegisterCompilationStartAction(compilationContext =>
+            {
+                // Resolve the base type once per compilation instead of once per invocation.
+                // Without an EF Core reference there are no migrations to analyze.
+                var migrationType = compilationContext.Compilation.GetTypeByMetadataName(MigrationMetadataName);
+                if (migrationType == null)
+                {
+                    return;
+                }
+
+                compilationContext.RegisterSyntaxNodeAction(
+                    nodeContext => AnalyzeInvocation(nodeContext, migrationType),
+                    SyntaxKind.InvocationExpression);
+            });
         }
 
-        private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+        private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context, INamedTypeSymbol migrationType)
         {
             var invocation = (InvocationExpressionSyntax)context.Node;
             if (!(invocation.Expression is MemberAccessExpressionSyntax memberAccess))
@@ -57,13 +75,13 @@ namespace MigrationSafety.Analyzers
             }
 
             // Only analyze invocations in actual EF Core Migration classes
-            if (!IsInMigrationClass(context))
+            if (!IsInMigrationClass(context, migrationType))
             {
                 return;
             }
 
-            // Optionally exclude Down() methods unless explicitly opted in via editorconfig
-            if (!ShouldAnalyzeDownMethod(context) && IsInDownMethod(context))
+            // Optionally exclude rollback (Migration.Down override) methods unless explicitly opted in via editorconfig
+            if (!ShouldAnalyzeDownMethod(context) && IsInDownMethod(context, migrationType))
             {
                 return;
             }
@@ -143,7 +161,7 @@ namespace MigrationSafety.Analyzers
         /// Determines whether the current invocation is within a class that derives from
         /// <c>Microsoft.EntityFrameworkCore.Migrations.Migration</c>.
         /// </summary>
-        private static bool IsInMigrationClass(SyntaxNodeAnalysisContext context)
+        private static bool IsInMigrationClass(SyntaxNodeAnalysisContext context, INamedTypeSymbol migrationType)
         {
             var classDeclaration = context.Node.FirstAncestorOrSelf<ClassDeclarationSyntax>();
             if (classDeclaration == null)
@@ -157,36 +175,54 @@ namespace MigrationSafety.Analyzers
                 return false;
             }
 
-            return IsMigrationType(classSymbol.BaseType);
+            return IsMigrationType(classSymbol.BaseType, migrationType);
         }
 
         /// <summary>
-        /// Recursively checks if a type derives from Microsoft.EntityFrameworkCore.Migrations.Migration
+        /// Recursively checks if a type derives from <paramref name="migrationType"/>
+        /// (Microsoft.EntityFrameworkCore.Migrations.Migration).
         /// </summary>
-        private static bool IsMigrationType(ITypeSymbol? type)
+        private static bool IsMigrationType(ITypeSymbol? type, INamedTypeSymbol migrationType)
         {
             if (type == null)
             {
                 return false;
             }
 
-            // Check the full type name
-            if (type.ToDisplayString() == "Microsoft.EntityFrameworkCore.Migrations.Migration")
+            if (SymbolEqualityComparer.Default.Equals(type, migrationType))
             {
                 return true;
             }
 
             // Recursively check base types
-            return IsMigrationType(type.BaseType);
+            return IsMigrationType(type.BaseType, migrationType);
         }
 
         /// <summary>
-        /// Determines whether the current invocation is within a Down() method.
+        /// Determines whether the current invocation is within a method that overrides
+        /// <c>Migration.Down</c>. A method that merely shares the name <c>Down</c> (for example a private
+        /// helper) is not the rollback and is not reported as one.
         /// </summary>
-        private static bool IsInDownMethod(SyntaxNodeAnalysisContext context)
+        private static bool IsInDownMethod(SyntaxNodeAnalysisContext context, INamedTypeSymbol migrationType)
         {
             var methodDeclaration = context.Node.FirstAncestorOrSelf<MethodDeclarationSyntax>();
-            return methodDeclaration != null && methodDeclaration.Identifier.Text == "Down";
+            if (methodDeclaration == null
+                || !(context.SemanticModel.GetDeclaredSymbol(methodDeclaration) is IMethodSymbol method))
+            {
+                return false;
+            }
+
+            // Walk the override chain so an override of an intermediate migration base's Down also counts
+            for (var overridden = method.OverriddenMethod; overridden != null; overridden = overridden.OverriddenMethod)
+            {
+                if (overridden.Name == "Down"
+                    && SymbolEqualityComparer.Default.Equals(overridden.ContainingType, migrationType))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

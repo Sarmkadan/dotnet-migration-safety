@@ -783,9 +783,80 @@ public class SomeMigration : Migration
     {
     }
 
-    public void Down(MigrationBuilder migrationBuilder)
+    protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.Sql(""DROP TABLE Orders"");
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// Verifies that an override of <c>Migration.Down</c> is skipped by default, even though it is the rollback.
+        /// </summary>
+        [Fact]
+        public async Task Override_Down_is_not_flagged_by_default()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+");
+        }
+
+        /// <summary>
+        /// Verifies that an override of <c>Migration.Down</c> is analyzed when <c>mig_safety.analyze_down</c> is <c>true</c>.
+        /// </summary>
+        [Fact]
+        public async Task Override_Down_is_flagged_when_analyze_down_is_true()
+        {
+            await Verify.AnalyzerWithEditorConfigAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.{|MIG001:DropColumn|}(name: ""Notes"", table: ""Orders"");
+    }
+}
+", "root = true\n\n[*.cs]\nmig_safety.analyze_down = true\n");
+        }
+
+        /// <summary>
+        /// Verifies that a non-override method named <c>Down</c> (a helper that merely shares the name) is analyzed
+        /// by default, because it is not the rollback method.
+        /// </summary>
+        [Fact]
+        public async Task Non_override_method_named_Down_is_flagged_by_default()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        Down(migrationBuilder);
+    }
+
+    private void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.{|MIG001:DropColumn|}(name: ""Notes"", table: ""Orders"");
     }
 }
 ");

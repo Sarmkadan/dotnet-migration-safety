@@ -20,7 +20,12 @@ namespace Microsoft.EntityFrameworkCore.Migrations
     public class AddColumnOperation { }
     public class CreateIndexOperation { }
     public class AlterColumnOperation { }
-    public abstract class Migration { }
+    public abstract class Migration
+    {
+        protected virtual void Down(MigrationBuilder migrationBuilder)
+        {
+        }
+    }
     public class MigrationBuilder
     {
         public OperationBuilder<AddColumnOperation> AddColumn<TColumn>(string name, string table)

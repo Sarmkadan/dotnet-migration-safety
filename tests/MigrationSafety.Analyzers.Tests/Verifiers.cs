@@ -40,6 +40,22 @@ namespace MigrationSafety.Analyzers.Tests
             await test.RunAsync(CancellationToken.None);
         }
 
+        /// <summary>
+        /// Runs the analyzer with an <c>.editorconfig</c> at the root of the test project, for options such as
+        /// <c>mig_safety.analyze_down</c>.
+        /// </summary>
+        internal static async Task AnalyzerWithEditorConfigAsync(string source, string editorConfig, params DiagnosticResult[] expected)
+        {
+            var test = new CSharpAnalyzerTest<MigrationSafetyAnalyzer, DefaultVerifier>
+            {
+                TestCode = source,
+            };
+            test.TestState.Sources.Add(("MigrationBuilderStub.cs", MigrationBuilderStub.Source));
+            test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", editorConfig));
+            test.ExpectedDiagnostics.AddRange(expected);
+            await test.RunAsync(CancellationToken.None);
+        }
+
         internal static async Task CodeFixAsync(string source, string fixedSource, int codeActionIndex = 0, params DiagnosticResult[] expected)
         {
             var test = new CSharpCodeFixTest<MigrationSafetyAnalyzer, MarkReviewedCodeFixProvider, DefaultVerifier>
