@@ -598,5 +598,197 @@ public class AddNotesToOrders : Migration
 }
 ");
         }
+
+        /// <summary>
+        /// Verifies that a <c>DROP TABLE</c> statement in a literal <c>Sql(...)</c> argument is flagged as MIG008.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_DROP_TABLE_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""DROP TABLE Orders"");"));
+        }
+
+        /// <summary>
+        /// Verifies that the keyword match is case-insensitive and tolerates extra whitespace between words.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_lowercase_drop_column_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(sql: ""alter table Orders drop   column Notes"");"));
+        }
+
+        /// <summary>
+        /// Verifies that <c>TRUNCATE</c> followed by a table name is flagged, with or without the <c>TABLE</c> keyword.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_TRUNCATE_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""TRUNCATE TABLE AuditLog"");
+        migrationBuilder.{|MIG008:Sql|}(""TRUNCATE AuditLog"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a plain <c>CREATE INDEX</c> without the CONCURRENTLY or ONLINE option is flagged.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_plain_CREATE_INDEX_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""CREATE UNIQUE INDEX IX_Orders_Code ON Orders (Code)"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a PostgreSQL <c>CREATE INDEX CONCURRENTLY</c> is not flagged.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_CREATE_INDEX_CONCURRENTLY_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.Sql(""CREATE UNIQUE INDEX CONCURRENTLY IX_Orders_Code ON Orders (Code);"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a SQL Server <c>WITH (ONLINE = ON)</c> index build is not flagged.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_CREATE_INDEX_ONLINE_on_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.Sql(""CREATE NONCLUSTERED INDEX IX_Orders_Code ON Orders (Code) WITH (ONLINE = ON);"");"));
+        }
+
+        /// <summary>
+        /// Verifies that an explicit <c>ONLINE = OFF</c> does not count as online and is still flagged.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_CREATE_INDEX_ONLINE_off_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""CREATE INDEX IX_Orders_Code ON Orders (Code) WITH (ONLINE = OFF);"");"));
+        }
+
+        /// <summary>
+        /// Verifies that destructive keywords inside <c>--</c> and <c>/* */</c> comments are ignored.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_destructive_keywords_only_in_comments_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.Sql(""-- DROP TABLE Orders\nUPDATE Orders SET Status = 'Active' /* TRUNCATE Orders */;"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a <c>--</c> inside a quoted literal does not start a comment, so a following
+        /// destructive statement on the same line is still flagged.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_dashes_inside_quotes_does_not_hide_following_statement()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""SELECT '--'; DROP TABLE Orders;"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a keyword inside a string literal is flagged. This is a known false positive:
+        /// the scanner does not parse SQL string literals, so <c>SELECT 'drop table'</c> matches. It is kept
+        /// as a positive case so the behaviour is documented rather than silently assumed.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_keyword_inside_string_literal_is_flagged_as_known_false_positive()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(""SELECT 'drop table'"");"));
+        }
+
+        /// <summary>
+        /// Verifies that the MySQL numeric function <c>TRUNCATE(x, n)</c> is not mistaken for a TRUNCATE statement.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_TRUNCATE_function_call_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.Sql(""UPDATE Items SET Price = TRUNCATE(Price, 2)"");"));
+        }
+
+        /// <summary>
+        /// Verifies that non-literal SQL arguments (a variable, an interpolated string, a concatenation) are skipped.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_non_literal_argument_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"var table = ""Orders"";
+        migrationBuilder.Sql(table);
+        migrationBuilder.Sql($""DROP TABLE {table}"");
+        migrationBuilder.Sql(""DROP "" + ""TABLE Orders"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a verbatim string literal is scanned, and that a doubled quote inside it is read as a single quote.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_verbatim_literal_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"migrationBuilder.{|MIG008:Sql|}(@""SELECT 'it''s fine'; DROP TABLE Orders;"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a raw string literal (C# 11) is scanned.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_raw_string_literal_is_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                "migrationBuilder.{|MIG008:Sql|}(\"\"\"\n            DROP COLUMN Notes\n            \"\"\");"));
+        }
+
+        /// <summary>
+        /// Verifies that a reviewed marker on the statement suppresses MIG008.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_reviewed_marker_is_not_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"// migration-safety:reviewed LegacyAudit confirmed unused since v3.0
+        migrationBuilder.Sql(""DROP TABLE LegacyAudit"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a MIG008 marker listing a different rule does not suppress a raw SQL finding.
+        /// </summary>
+        [Fact]
+        public async Task Sql_with_marker_for_other_rule_is_still_flagged()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"// migration-safety:reviewed (MIG001) only the column drop was reviewed
+        migrationBuilder.{|MIG008:Sql|}(""DROP TABLE LegacyAudit"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a destructive <c>Sql(...)</c> inside <c>Down()</c> is not flagged by default.
+        /// </summary>
+        [Fact]
+        public async Task Sql_in_Down_is_not_flagged_by_default()
+        {
+            await Verify.AnalyzerAsync(@"
+using Microsoft.EntityFrameworkCore.Migrations;
+
+public class SomeMigration : Migration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+    }
+
+    public void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.Sql(""DROP TABLE Orders"");
+    }
+}
+");
+        }
     }
 }

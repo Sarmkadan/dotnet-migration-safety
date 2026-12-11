@@ -80,7 +80,17 @@ namespace MigrationSafety.Analyzers
             description: "Renaming a table changes its name in the schema, which breaks rolling deployments where older application versions still query the previous name. Review and coordinate deployments carefully.",
             helpLinkUri: HelpUriBase + "MIG007.md");
 
-        internal static readonly DiagnosticDescriptor UnreviewedSuppression = new DiagnosticDescriptor(
+        internal static readonly DiagnosticDescriptor RawSqlDestructive = new DiagnosticDescriptor(
+            id: DiagnosticIds.RawSqlDestructive,
+            title: "Raw SQL contains a destructive or lock-heavy statement",
+            messageFormat: "Sql() contains {0} - the typed builder API would flag this operation; review it or express it as a typed call",
+            category: DiagnosticIds.Category,
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true,
+            description: "Raw migrationBuilder.Sql(...) statements bypass the typed builder checks. A keyword scan flags DROP TABLE, DROP COLUMN, TRUNCATE and CREATE INDEX without CONCURRENTLY/ONLINE in string-literal SQL. Only literal SQL is scanned.",
+            helpLinkUri: HelpUriBase + "MIG008.md");
+
+        internal static readonly DiagnosticDescriptor UnreviewedSuppression =new DiagnosticDescriptor(
             id: DiagnosticIds.UnreviewedSuppression,
             title: "Unreviewed migration-safety suppression comment",
             messageFormat: "Suppression comment '// migration-safety:reviewed' found but not in baseline file '{0}'. Add it to migration-safety-baseline.json or remove the suppression.",

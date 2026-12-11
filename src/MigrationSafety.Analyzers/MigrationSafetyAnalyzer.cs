@@ -23,7 +23,8 @@ namespace MigrationSafety.Analyzers
                 Descriptors.DropTable,
                 Descriptors.AddNotNullColumn,
                 Descriptors.RenameColumn,
-                Descriptors.RenameTable);
+                Descriptors.RenameTable,
+                Descriptors.RawSqlDestructive);
 
         public override void Initialize(AnalysisContext context)
         {
@@ -102,7 +103,40 @@ namespace MigrationSafety.Analyzers
                 case "RenameTable":
                     Report(context, invocation, method, Descriptors.RenameTable, reportLocation, "name", "newName");
                     break;
+
+                case "Sql":
+                    AnalyzeRawSql(context, invocation, method, reportLocation);
+                    break;
             }
+        }
+
+        /// <summary>
+        /// Scans a string-literal <c>Sql(...)</c> argument for destructive statements. Non-literal arguments
+        /// (variables, interpolated strings, concatenations) are skipped because their text is not known here.
+        /// </summary>
+        private static void AnalyzeRawSql(
+            SyntaxNodeAnalysisContext context,
+            InvocationExpressionSyntax invocation,
+            IMethodSymbol method,
+            Location reportLocation)
+        {
+            var sqlArgument = MigrationBuilderCalls.GetArgument(invocation, method, "sql");
+            if (sqlArgument?.Expression is not LiteralExpressionSyntax literal
+                || !literal.IsKind(SyntaxKind.StringLiteralExpression))
+            {
+                return;
+            }
+
+            var findings = RawSqlScanner.FindDestructiveStatements(literal.Token.ValueText);
+            if (findings.Count == 0 || SuppressionComment.IsReviewed(invocation, Descriptors.RawSqlDestructive.Id))
+            {
+                return;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.RawSqlDestructive,
+                reportLocation,
+                string.Join(", ", findings)));
         }
 
         /// <summary>

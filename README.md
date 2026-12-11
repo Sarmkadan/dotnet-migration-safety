@@ -15,8 +15,9 @@ and data loss.
 | [MIG004](docs/rules/MIG004.md) | `DropTable` | Deletes every row; cannot be rolled forward |
 | [MIG005](docs/rules/MIG005.md) | `AddColumn` with `nullable: false` and no default | Fails on populated tables; no value for existing rows |
 | [MIG006](docs/rules/MIG006.md) | `RenameColumn` | Older instances still query the old name during a rolling deploy |
+| [MIG008](docs/rules/MIG008.md) | `Sql(...)` with a string literal | Keyword scan for `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, and `CREATE INDEX` without `CONCURRENTLY`/`ONLINE` |
 
-MIG001–MIG005 default to **warning**; MIG006 and MIG007 default to **info**. Promote any of
+MIG001–MIG005 and MIG008 default to **warning**; MIG006 and MIG007 default to **info**. Promote any of
 them to errors in CI with a line in your `.editorconfig`:
 
 ```ini
@@ -94,8 +95,12 @@ in any Roslyn host; the test project runs on the current .NET.
   count at compile time. On genuinely small tables, use the reviewed marker.
 - Detection matches EF Core's `MigrationBuilder` by type name, so a custom builder
   with the same name would also be inspected.
-- Raw `migrationBuilder.Sql(...)` blocks are not parsed - the analyzer only sees the
-  strongly typed builder API.
+- Raw `migrationBuilder.Sql(...)` blocks are not parsed. MIG008 runs a keyword scan
+  over string-literal arguments only: it strips comments, splits on `;`, and matches
+  `DROP TABLE`, `DROP COLUMN`, `TRUNCATE` and `CREATE INDEX` without `CONCURRENTLY`/`ONLINE`.
+  It skips variables, interpolated strings and concatenations, does not detect
+  `ALTER TABLE ... DROP name` without `COLUMN`, and flags keywords inside string literals
+  (e.g. `SELECT 'drop table'`) as a known false positive.
 
 ## AnalyzerTests
 

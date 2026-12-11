@@ -133,8 +133,8 @@ the rules inspect - instead of referencing EF Core.
 
 ## Known limitations
 
-- Raw `migrationBuilder.Sql(...)` is not parsed; only the strongly typed builder
-  API is inspected.
+- Raw `migrationBuilder.Sql(...)` is not parsed. MIG008 only keyword-scans string-literal
+  arguments (see docs/rules/MIG008.md); the typed builder API is still the main surface.
 - MIG002 cannot distinguish concurrent from non-concurrent index builds (that is a
   provider-level annotation), so it flags all `CreateIndex` calls.
 - MIG003 flags every `AlterColumn`, including changes (e.g. widening a max length)
