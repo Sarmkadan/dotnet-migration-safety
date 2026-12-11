@@ -616,6 +616,103 @@ public class SomeMigration
 
 
         /// <summary>
+        /// Verifies that the per-id overload treats a parenthesised group that names no MIGnnn id as no rule list,
+        /// so a marker like <c>(safe to drop)</c> still silences every rule, as it did before rule lists were honoured.
+        /// </summary>
+        [Fact]
+        public void IsReviewed_WithPerIdOverloadAndNonRuleParentheses_SilencesEveryId()
+        {
+            var source = @"
+public class SomeMigration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        // migration-safety:reviewed (safe to drop)
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+";
+
+            Assert.True(TestSuppressionComment(source, "MIG001"));
+            Assert.True(TestSuppressionComment(source, "MIG002"));
+        }
+
+        /// <summary>
+        /// Verifies that the per-id overload returns false for an id that a marker's rule list does not name.
+        /// </summary>
+        [Fact]
+        public void IsReviewed_WithPerIdOverloadAndUnlistedId_ReturnsFalse()
+        {
+            var source = @"
+public class SomeMigration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        // migration-safety:reviewed (MIG002, MIG003)
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+";
+
+            Assert.False(TestSuppressionComment(source, "MIG001"));
+            Assert.True(TestSuppressionComment(source, "mig003"));
+        }
+
+        /// <summary>
+        /// Verifies that a qualified rule id such as <c>MIG001:DropColumn</c> is matched on its id part only.
+        /// </summary>
+        [Fact]
+        public void IsReviewed_WithPerIdOverloadAndQualifiedRuleId_MatchesIdPart()
+        {
+            var source = @"
+public class SomeMigration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        // migration-safety:reviewed (MIG001:DropColumn) safe operation
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+";
+
+            Assert.True(TestSuppressionComment(source, "MIG001"));
+            Assert.False(TestSuppressionComment(source, "MIG002"));
+        }
+
+        /// <summary>
+        /// Verifies that the per-id overload rejects a null diagnostic id.
+        /// </summary>
+        [Fact]
+        public void IsReviewed_WithPerIdOverloadAndNullId_ThrowsArgumentNullException()
+        {
+            var invocation = GetInvocation(MigrationBuilderStub.Source + @"
+public class SomeMigration
+{
+    public void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: ""Notes"", table: ""Orders"");
+    }
+}
+");
+
+            Assert.Throws<ArgumentNullException>(() => SuppressionComment.IsReviewed(invocation, null!));
+        }
+
+        /// <summary>
+        /// Helper method to test SuppressionComment.IsReviewed for a specific diagnostic id with a given source code.
+        /// </summary>
+        /// <param name="source">The source code containing the migration</param>
+        /// <param name="diagnosticId">The diagnostic id to test</param>
+        /// <returns>True if a marker on the statement covers the diagnostic id, false otherwise</returns>
+        private static bool TestSuppressionComment(string source, string diagnosticId)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(source);
+            var invocation = GetInvocation(MigrationBuilderStub.Source + source);
+
+            return SuppressionComment.IsReviewed(invocation, diagnosticId);
+        }
+
+        /// <summary>
         /// Helper method to test SuppressionComment.IsReviewed with a given source code.
         /// </summary>
         /// <param name="source">The source code containing the migration</param>

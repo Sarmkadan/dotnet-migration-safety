@@ -67,11 +67,6 @@ namespace MigrationSafety.Analyzers
                 return;
             }
 
-            if (SuppressionComment.IsReviewed(invocation))
-            {
-                return;
-            }
-
             var reportLocation = memberAccess.Name.GetLocation();
 
             switch (method.Name)
@@ -190,6 +185,11 @@ namespace MigrationSafety.Analyzers
         {
             // Analyze the parameters to determine the appropriate severity
             var diagnostic = AnalyzeAlterColumnParameters(invocation, method, context, reportLocation);
+
+            if (SuppressionComment.IsReviewed(invocation, diagnostic.Id))
+            {
+                return;
+            }
 
             context.ReportDiagnostic(diagnostic);
         }
@@ -326,7 +326,8 @@ namespace MigrationSafety.Analyzers
                     var hasDefaultValue = MigrationBuilderCalls.GetNamedArgument(invocation, method, "defaultValue") != null;
                     var hasDefaultValueSql = MigrationBuilderCalls.GetNamedArgument(invocation, method, "defaultValueSql") != null;
 
-                    if (!hasDefaultValue && !hasDefaultValueSql)
+                    if (!hasDefaultValue && !hasDefaultValueSql &&
+                        !SuppressionComment.IsReviewed(invocation, Descriptors.AddNotNullColumn.Id))
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
                             Descriptors.AddNotNullColumn,
@@ -346,6 +347,11 @@ namespace MigrationSafety.Analyzers
             string firstArg,
             string secondArg)
         {
+            if (SuppressionComment.IsReviewed(invocation, descriptor.Id))
+            {
+                return;
+            }
+
             var first = GetStringArgumentOrDefault(invocation, method, firstArg);
             var second = GetStringArgumentOrDefault(invocation, method, secondArg);
             context.ReportDiagnostic(Diagnostic.Create(descriptor, location, first, second));
@@ -359,6 +365,11 @@ namespace MigrationSafety.Analyzers
             Location location,
             string firstArg)
         {
+            if (SuppressionComment.IsReviewed(invocation, descriptor.Id))
+            {
+                return;
+            }
+
             var first = GetStringArgumentOrDefault(invocation, method, firstArg);
             context.ReportDiagnostic(Diagnostic.Create(descriptor, location, first));
         }

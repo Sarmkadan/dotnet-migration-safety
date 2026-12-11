@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
@@ -47,6 +48,16 @@ namespace MigrationSafety.Analyzers
             @"^migration\s*-?\s*safety\s*:\s*reviewed\s*(?<rules>\([^)]*\))?\s*(?<payload>.*)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // A diagnostic id as written in a rule list, e.g. MIG001. Matched against the part before any ':'.
+        private static readonly Regex RuleIdPattern = new Regex(
+            @"^MIG\d{3}$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Separates tokens inside a rule list: commas and/or whitespace.
+        private static readonly Regex RuleSeparatorPattern = new Regex(
+            @"[\s,]+",
+            RegexOptions.Compiled);
+
         /// <summary>
         /// Determines whether the statement containing the specified syntax node has a leading or
         /// same-line trailing comment containing the migration-safety review marker.
@@ -68,6 +79,39 @@ namespace MigrationSafety.Analyzers
 
             var statement = node.FirstAncestorOrSelf<StatementSyntax>();
             return statement != null && TryFindMarker(statement, out _);
+        }
+
+        /// <summary>
+        /// Determines whether the statement containing <paramref name="node"/> carries a review marker
+        /// that covers the given diagnostic id. A marker without a rule-id list covers every id; a marker
+        /// whose parenthesised list names diagnostic ids (such as <c>(MIG001, MIG003)</c>) covers only
+        /// the ids it names. A parenthesised group that names no <c>MIGnnn</c> id is not a rule list and
+        /// is treated as no list.
+        /// </summary>
+        /// <param name="node">The syntax node whose enclosing statement is inspected for a review marker.</param>
+        /// <param name="diagnosticId">The diagnostic id to test, such as <c>MIG001</c>. Compared case-insensitively.</param>
+        /// <returns>
+        /// <see langword="true" /> if any marker on the enclosing statement covers <paramref name="diagnosticId"/>;
+        /// otherwise, <see langword="false" />.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// Thrown when <paramref name="node" /> or <paramref name="diagnosticId" /> is <see langword="null" />.
+        /// </exception>
+        public static bool IsReviewed(SyntaxNode node, string diagnosticId)
+        {
+            if (node == null)
+            {
+                throw new ArgumentNullException(nameof(node));
+            }
+
+            if (diagnosticId == null)
+            {
+                throw new ArgumentNullException(nameof(diagnosticId));
+            }
+
+            var statement = node.FirstAncestorOrSelf<StatementSyntax>();
+            return statement != null &&
+                   FindMarkers(statement).Any(match => MarkerCovers(match, diagnosticId));
         }
 
         /// <summary>
@@ -110,6 +154,25 @@ namespace MigrationSafety.Analyzers
         /// <returns><see langword="true" /> if a marker comment was found; otherwise, <see langword="false" />.</returns>
         private static bool TryFindMarker(StatementSyntax statement, out string? payload)
         {
+            var match = FindMarkers(statement).FirstOrDefault();
+            if (match == null)
+            {
+                payload = null;
+                return false;
+            }
+
+            payload = match.Groups["payload"].Value.Trim();
+            return true;
+        }
+
+        /// <summary>
+        /// Yields every marker match among the comment trivia attached to <paramref name="statement"/>,
+        /// in leading-then-trailing order.
+        /// </summary>
+        /// <param name="statement">The statement whose comment trivia is scanned.</param>
+        /// <returns>The successful marker matches; each exposes the <c>rules</c> and <c>payload</c> groups.</returns>
+        private static IEnumerable<Match> FindMarkers(StatementSyntax statement)
+        {
             var comments = statement.GetLeadingTrivia()
                 .Concat(statement.GetTrailingTrivia())
                 .Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) ||
@@ -129,13 +192,51 @@ namespace MigrationSafety.Analyzers
                 var match = MarkerPattern.Match(content);
                 if (match.Success)
                 {
-                    payload = match.Groups["payload"].Value.Trim();
-                    return true;
+                    yield return match;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Decides whether one marker match covers a diagnostic id.
+        /// </summary>
+        /// <param name="match">A match produced by <see cref="MarkerPattern"/>.</param>
+        /// <param name="diagnosticId">The diagnostic id to test.</param>
+        /// <returns><see langword="true" /> when the marker has no rule list or the list names <paramref name="diagnosticId"/>.</returns>
+        private static bool MarkerCovers(Match match, string diagnosticId)
+        {
+            var ruleIds = ParseRuleIds(match.Groups["rules"].Value);
+            return ruleIds.Count == 0 ||
+                   ruleIds.Contains(diagnosticId, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Extracts the diagnostic ids named in a parenthesised rule list such as <c>(MIG001, mig003:Suffix)</c>.
+        /// Tokens are separated by commas or whitespace; a <c>:</c> introduces an optional qualifier that is dropped.
+        /// Only tokens shaped like <c>MIG</c> followed by three digits are kept.
+        /// </summary>
+        /// <param name="rules">The captured group including its parentheses, or an empty string when absent.</param>
+        /// <returns>The named ids as written in the comment; empty when there is no rule list.</returns>
+        private static List<string> ParseRuleIds(string rules)
+        {
+            var ids = new List<string>();
+            if (rules.Length == 0)
+            {
+                return ids;
+            }
+
+            var inner = rules.Trim('(', ')');
+            foreach (var token in RuleSeparatorPattern.Split(inner))
+            {
+                var colon = token.IndexOf(':');
+                var id = colon >= 0 ? token.Substring(0, colon) : token;
+                if (RuleIdPattern.IsMatch(id))
+                {
+                    ids.Add(id);
                 }
             }
 
-            payload = null;
-            return false;
+            return ids;
         }
 
         /// <summary>

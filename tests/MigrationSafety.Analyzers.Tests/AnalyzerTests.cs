@@ -339,6 +339,52 @@ public class SomeMigration : Migration
         }
 
         /// <summary>
+        /// Verifies that a marker whose rule list names MIG001 silences the MIG001 diagnostic on the statement.
+        /// </summary>
+        [Fact]
+        public async Task Reviewed_marker_naming_MIG001_silences_DropColumn()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"// migration-safety:reviewed (MIG001) column is empty in every environment
+        migrationBuilder.DropColumn(""Notes"", ""Orders"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a marker whose rule list names only MIG002 does not silence the MIG001 diagnostic on a DropColumn.
+        /// </summary>
+        [Fact]
+        public async Task Reviewed_marker_naming_MIG002_does_not_silence_DropColumn()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"// migration-safety:reviewed (MIG002) index build was reviewed
+        migrationBuilder.{|MIG001:DropColumn|}(""Notes"", ""Orders"");"));
+        }
+
+        /// <summary>
+        /// Verifies that a marker without a rule list silences every rule on the statement, including MIG003 on an AlterColumn narrowing.
+        /// </summary>
+        [Fact]
+        public async Task Reviewed_marker_without_rule_list_silences_AlterColumn_narrowing()
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                @"// migration-safety:reviewed truncation checked against production data
+        migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", maxLength: 50);"));
+        }
+
+        /// <summary>
+        /// Verifies that a mixed-case rule list is matched case-insensitively and separated by commas and whitespace,
+        /// silencing both MIG001 and MIG003 on their respective statements.
+        /// </summary>
+        [Theory]
+        [InlineData(@"migrationBuilder.DropColumn(""Notes"", ""Orders"");")]
+        [InlineData(@"migrationBuilder.AlterColumn(name: ""Status"", table: ""Orders"", maxLength: 50);")]
+        public async Task Reviewed_marker_with_mixed_case_rule_list_silences_listed_rules(string operation)
+        {
+            await Verify.AnalyzerAsync(Wrap(
+                "// migration-safety:reviewed (mig001, MIG003) reviewed together\n        " + operation));
+        }
+
+        /// <summary>
         /// Verifies that the analyzer ignores methods named like migration operations when they are defined on unrelated types.
         /// No diagnostic should be produced for such calls.
         /// </summary>

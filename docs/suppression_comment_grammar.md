@@ -57,6 +57,27 @@ any_text = <any_character_sequence>
 - `// migration-safety:reviewed safe to drop column Notes`
 - `// migration-safety:reviewed (MIG001) reviewed by Bob, 2024-01-15`
 
+## Rule Lists (per-rule suppression)
+
+The optional parenthesised group after `reviewed` names the diagnostic ids the marker covers:
+
+- Tokens are separated by commas and/or whitespace: `(MIG001, MIG003)`, `(MIG001 MIG003)`.
+- Each token is a diagnostic id (`MIG` followed by three digits), optionally followed by `:Qualifier`. The qualifier is ignored: `(MIG001:DropColumn)` covers `MIG001`.
+- Ids are matched case-insensitively: `(mig001, MIG003)` is valid.
+- A marker with a rule list covers only the ids it names. Other rules flagged on the same statement still report.
+- A marker without a rule list covers every rule on the statement.
+- A parenthesised group that names no `MIGnnn` token, such as `(safe to drop)`, is not a rule list and also covers every rule. This keeps markers written before rule lists existed working unchanged.
+- A statement is covered for an id when any of its markers covers that id.
+
+| Marker | `MIG001` (DropColumn) | `MIG002` (CreateIndex) | `MIG003` (AlterColumn narrowing) |
+|--------|-----------------------|------------------------|----------------------------------|
+| `// migration-safety:reviewed (MIG001) ...` | silenced | reported | reported |
+| `// migration-safety:reviewed (mig001, MIG003) ...` | silenced | reported | silenced |
+| `// migration-safety:reviewed ...` (no list) | silenced | silenced | silenced |
+| `// migration-safety:reviewed (safe to drop)` | silenced | silenced | silenced |
+
+The analyzer evaluates the marker once per reported diagnostic, using that diagnostic's id, so a marker for one rule never hides another.
+
 ## Examples of Rejected Formats
 
 ### Wrong Marker Text
@@ -80,7 +101,8 @@ any_text = <any_character_sequence>
 The parser uses:
 1. **Regex-based matching**: A case-insensitive regex pattern with whitespace tolerance
 2. **Comment extraction**: Proper handling of both `//` and `/* */` comment syntax
-3. **Leading trivia only**: Only checks comments in the leading trivia of statements
+3. **Leading and same-line trailing trivia**: Checks comments in the leading and trailing trivia of the enclosing statement
+4. **Per-id check**: `SuppressionComment.IsReviewed(node, diagnosticId)` reads the rule list (see above); `IsReviewed(node)` ignores it and reports whether any marker is present
 
 ## Regex Pattern
 
@@ -126,7 +148,7 @@ See `SuppressionCommentTests.cs` for comprehensive test coverage including:
 ## Related Components
 
 - **Writer**: `MarkReviewedCodeFixProvider` (generates comments in format: `// migration-safety:reviewed (MIG001) TODO: document why this is safe`)
-- **Reader**: `SuppressionComment.IsReviewed()` (parses comments with tolerance for formatting drift)
+- **Reader**: `SuppressionComment.IsReviewed(node, diagnosticId)` used by `MigrationSafetyAnalyzer` (parses comments with tolerance for formatting drift)
 - **Contract**: The marker text `migration-safety:reviewed` must be present in leading comments
 
 ## Migration Safety Analyzer
